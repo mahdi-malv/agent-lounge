@@ -105,8 +105,8 @@ Settings. The connection notification stays visible while the phone is connected
 
 ## Use
 
-- Click the menu-bar icon to open the panel. The dot shows the most urgent state; the number
-  is the card count.
+- Click the menu-bar icon to open the panel. The couch shows counts for running (green),
+  needs input (orange), done (gray), and error (red). Zero counts are hidden.
 - The pin button keeps the panel open as a floating window you can drag.
 - Card buttons: ↗ focus, hide (comes back on the next event), delete (gone for this session).
   No action stops an agent.

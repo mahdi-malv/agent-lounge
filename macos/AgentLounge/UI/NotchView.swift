@@ -218,7 +218,7 @@ private struct NotchRow: View {
 }
 
 /// Notch outline: concave flares at the top corners, rounded bottom corners.
-struct NotchShape: Shape {
+nonisolated struct NotchShape: Shape {
     var topRadius: CGFloat
     var bottomRadius: CGFloat
 

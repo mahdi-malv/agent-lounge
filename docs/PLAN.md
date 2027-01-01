@@ -15,7 +15,7 @@ also when the window is minimized.
 | D1 | Sources in v1 | Claude Code CLI (cmux, Zed, other terminals), Claude Code in Claude.app, Codex CLI. All from v1. Use a source-adapter layer. |
 | D2 | Data intake | Command hooks (main, real-time) + transcript files and cmux sessions file (backfill for sessions started before the app). |
 | D3 | Tile content | As much as possible: compact row + expanded details (see §4). |
-| D4 | UI surface | Menu-bar icon (count + status dot). Click opens the panel. Panel can be pinned as a floating always-on-top window. |
+| D4 | UI surface | Menu-bar couch with colored counts. Click opens the panel. Panel can be pinned as a floating always-on-top window. |
 | D5 | States and actions | States: running, needs input, idle/done, error. Sound + highlight on alert, mute button. Actions: focus (↗), hide, delete. All behavior adjustable in settings. |
 | D6 | Stack | Swift, SwiftUI + AppKit (`NSStatusItem`, `NSPanel`). Min macOS 26. Not sandboxed. Personal build, no App Store. |
 | D7 | Mobile | Phase 2. Android only (Compose). First version LAN only. Remote later. |
@@ -266,7 +266,7 @@ Window: right-click menu "Settings…" or the gear in the panel header (own `NSW
 
 ### M1 — App shell
 - [x] Xcode project: app target (LSUIElement, not sandboxed) + `lounge-hook` CLI target. XcodeGen (`project.yml`, `make build` / `make run`).
-- [x] Status item with count + status dot.
+- [x] Status item with colored counts inside the couch.
 - [x] Panel (`NSPanel`): open from status item, pin as floating.
 - [x] Tile view (compact + expanded) with mock data, all four states.
 - [x] Avatar component (color + face per state).

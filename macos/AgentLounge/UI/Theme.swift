@@ -9,7 +9,7 @@ enum PanelMetrics {
 }
 
 extension SessionState {
-    /// Status-item dot color.
+    /// Status color for the notch.
     var statusColor: NSColor {
         switch self {
         case .running: .systemGreen

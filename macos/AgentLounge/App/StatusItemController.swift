@@ -1,7 +1,7 @@
 import AppKit
 import Observation
 
-/// Menu-bar icon: lounge glyph + status dot + card count (PLAN D4).
+/// Menu-bar icon: couch with a colored count for each visible state.
 /// Left click toggles the panel. Right click (or control-click) opens the menu.
 final class StatusItemController: NSObject {
     struct Anchor {
@@ -36,11 +36,9 @@ final class StatusItemController: NSObject {
         button.target = self
         button.action = #selector(handleClick(_:))
         button.sendAction(on: [.leftMouseUp, .rightMouseUp])
-        button.imagePosition = .imageLeading
-        let image = NSImage(systemSymbolName: "sofa.fill", accessibilityDescription: "Agent Lounge")
-        image?.isTemplate = true
-        button.image = image
-        button.toolTip = "Agent Lounge"
+        button.imagePosition = .imageOnly
+        button.imageScaling = .scaleNone
+        render(store.summary)
     }
 
     private func observeStore() {
@@ -54,26 +52,63 @@ final class StatusItemController: NSObject {
 
     private func render(_ summary: StoreSummary) {
         guard let button = statusItem.button else { return }
-        guard summary.count > 0 else {
-            button.attributedTitle = NSAttributedString()
-            button.setAccessibilityLabel("Agent Lounge, no agents")
-            return
+        let detail = summary.count == 0 ? "no agents" : summary.spokenCounts
+        let label = "Agent Lounge, \(detail)"
+        button.image = Self.couchImage(summary)
+        button.toolTip = label
+        button.setAccessibilityLabel(label)
+    }
+
+    private static func couchImage(_ summary: StoreSummary) -> NSImage? {
+        guard !summary.counts.isEmpty else {
+            let image = NSImage(systemSymbolName: "sofa.fill", accessibilityDescription: "Agent Lounge")
+            image?.isTemplate = true
+            return image
         }
 
-        // One colored dot and count per state, most urgent first: " ● 1 ● 5".
-        let title = NSMutableAttributedString()
-        for item in summary.counts {
-            title.append(NSAttributedString(string: " ●", attributes: [
-                .foregroundColor: item.state.statusColor,
-                .font: NSFont.systemFont(ofSize: 9),
-                .baselineOffset: 1.5,
-            ]))
-            title.append(NSAttributedString(string: " \(item.count)", attributes: [
-                .font: NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .medium),
-            ]))
+        // Keep the visual order stable independently of the panel's urgency order.
+        let counts = SessionState.allCases.compactMap { state in
+            summary.counts.first { $0.state == state }
         }
-        button.attributedTitle = title
-        button.setAccessibilityLabel("Agent Lounge, \(summary.count) agents: \(summary.spokenCounts)")
+        let font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .bold)
+        let gap: CGFloat = 2
+        let digitWidth = ceil(("0" as NSString).size(withAttributes: [.font: font]).width)
+        let rowWidth = counts.reduce(CGFloat.zero) { $0 + digitWidth * CGFloat(String($1.count).count) }
+            + gap * CGFloat(counts.count - 1)
+        let width = max(24, rowWidth + 12)
+
+        return NSImage(size: NSSize(width: width, height: 18), flipped: false) { _ in
+            // A dark inset keeps the same digit colors legible over light and dark wallpapers.
+            let frame = NSColor(white: 0.94, alpha: 1)
+            let inset = NSColor(white: 0.11, alpha: 1)
+            func rounded(_ rect: NSRect, _ radius: CGFloat, _ color: NSColor) {
+                color.setFill()
+                NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
+            }
+            rounded(NSRect(x: 2, y: 2, width: width - 4, height: 16), 4, frame)
+            rounded(NSRect(x: 3.5, y: 4.5, width: width - 7, height: 12), 2.5, inset)
+            for x in [0, width - 4] {
+                rounded(NSRect(x: x, y: 2, width: 4, height: 9), 2, frame)
+                rounded(NSRect(x: x == 0 ? 3 : width - 5, y: 0, width: 2, height: 3), 0.5, frame)
+            }
+
+            var x = (width - rowWidth) / 2
+            for item in counts {
+                let text = String(item.count) as NSString
+                let color: NSColor = switch item.state {
+                case .running: .systemGreen
+                case .needsInput: .systemOrange
+                case .idle: .lightGray
+                case .error: .systemRed
+                }
+                let cell = digitWidth * CGFloat(text.length)
+                let size = text.size(withAttributes: [.font: font])
+                text.draw(at: NSPoint(x: x + (cell - size.width) / 2, y: 10.5 - size.height / 2),
+                          withAttributes: [.font: font, .foregroundColor: color])
+                x += cell + gap
+            }
+            return true
+        }
     }
 
     @objc private func handleClick(_ sender: NSStatusBarButton) {

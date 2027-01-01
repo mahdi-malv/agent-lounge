@@ -7,7 +7,7 @@ nonisolated enum SessionState: String, CaseIterable, Codable, Hashable, Sendable
     case idle
     case error
 
-    /// Higher value = more urgent. Used for the status-item dot.
+    /// Higher value = more urgent. Used to order the status summary.
     var urgency: Int {
         switch self {
         case .needsInput: 3
