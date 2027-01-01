@@ -6,9 +6,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -22,6 +24,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -73,8 +77,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import wtf.mahdi.agentloungecompanion.AppContainer
 import wtf.mahdi.agentloungecompanion.R
+import wtf.mahdi.agentloungecompanion.data.CardGrouping
+import wtf.mahdi.agentloungecompanion.protocol.AgentKind
 import wtf.mahdi.agentloungecompanion.protocol.SessionState
 import wtf.mahdi.agentloungecompanion.protocol.TaskStatus
+import wtf.mahdi.agentloungecompanion.ui.components.AgentIconBadge
 import wtf.mahdi.agentloungecompanion.ui.components.Avatar
 import wtf.mahdi.agentloungecompanion.ui.components.NoticeCard
 import wtf.mahdi.agentloungecompanion.ui.components.stateLabel
@@ -89,7 +96,13 @@ fun LoungeScreen(
     onOpenSettings: () -> Unit,
 ) {
     val viewModel: LoungeViewModel = viewModel {
-        LoungeViewModel(container.connection, container.store.pairedMac, container.focusCardId)
+        LoungeViewModel(
+            connection = container.connection,
+            pairedMac = container.store.pairedMac,
+            focusRequests = container.focusCardId,
+            groupBy = container.store.groupBy,
+            saveGrouping = container.store::setGroupBy,
+        )
     }
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
@@ -130,9 +143,29 @@ fun LoungeContent(
 ) {
     val listState = rememberLazyListState()
     // Scroll to the card of a tapped notification (Compose-owned list state).
-    LaunchedEffect(state.focusIndex) {
-        val index = state.focusIndex ?: return@LaunchedEffect
-        listState.animateScrollToItem(index + 1) // +1: status row
+    LaunchedEffect(state.focusCardId, state.groups, state.groupBy, state.collapsedGroupIds, localNetworkGranted) {
+        val targetId = state.focusCardId ?: return@LaunchedEffect
+        var itemIndex = 1 + if (!localNetworkGranted) 1 else 0
+        var found: Int? = null
+        if (state.groupBy == CardGrouping.NONE) {
+            val pos = state.cards.indexOfFirst { it.id == targetId }
+            if (pos >= 0) found = itemIndex + pos
+        } else {
+            for (group in state.groups) {
+                itemIndex += 1 // group header
+                if (group.id !in state.collapsedGroupIds) {
+                    val pos = group.cards.indexOfFirst { it.id == targetId }
+                    if (pos >= 0) {
+                        found = itemIndex + pos
+                        break
+                    }
+                    itemIndex += group.cards.size
+                }
+            }
+        }
+        if (found != null) {
+            listState.animateScrollToItem(found)
+        }
         onAction(LoungeAction.FocusShown)
     }
     Scaffold(
@@ -147,7 +180,13 @@ fun LoungeContent(
                             overflow = TextOverflow.Ellipsis,
                         )
                     },
-                    actions = { TextButton(onClick = onOpenSettings) { Text(stringResource(R.string.settings_title)) } },
+                    actions = {
+                        GroupMenuButton(
+                            selection = state.groupBy,
+                            onSelect = { onAction(LoungeAction.SetGrouping(it)) },
+                        )
+                        TextButton(onClick = onOpenSettings) { Text(stringResource(R.string.settings_title)) }
+                    },
                 )
                 if (state.usage.isNotEmpty()) {
                     UsageStrip(
@@ -183,17 +222,158 @@ fun LoungeContent(
             }
             if (state.cards.isEmpty()) {
                 item(key = "empty") { EmptyLounge(state) }
+            } else if (state.groupBy == CardGrouping.NONE) {
+                items(state.cards, key = { it.id }) { card ->
+                    AgentCard(
+                        card = card,
+                        expanded = card.id in state.expandedIds,
+                        stale = state.isStale,
+                        onClick = { onAction(LoungeAction.ToggleCard(card.id)) },
+                        onDecide = { id, allow -> onAction(LoungeAction.Decide(id, allow)) },
+                        onDraftChange = { text -> onAction(LoungeAction.DraftChanged(card.id, text)) },
+                        onSendPrompt = { onAction(LoungeAction.SendPrompt(card.id)) },
+                        modifier = Modifier.animateItem(),
+                    )
+                }
+            } else {
+                state.groups.forEach { group ->
+                    val collapsed = group.id in state.collapsedGroupIds
+                    item(key = "group:${group.id}") {
+                        GroupHeaderRow(
+                            group = group,
+                            collapsed = collapsed,
+                            onClick = { onAction(LoungeAction.ToggleGroup(group.id)) },
+                            modifier = Modifier.animateItem(),
+                        )
+                    }
+                    if (!collapsed) {
+                        items(group.cards, key = { it.id }) { card ->
+                            AgentCard(
+                                card = card,
+                                expanded = card.id in state.expandedIds,
+                                stale = state.isStale,
+                                onClick = { onAction(LoungeAction.ToggleCard(card.id)) },
+                                onDecide = { id, allow -> onAction(LoungeAction.Decide(id, allow)) },
+                                onDraftChange = { text -> onAction(LoungeAction.DraftChanged(card.id, text)) },
+                                onSendPrompt = { onAction(LoungeAction.SendPrompt(card.id)) },
+                                modifier = Modifier.animateItem(),
+                            )
+                        }
+                    }
+                }
             }
-            items(state.cards, key = { it.id }) { card ->
-                AgentCard(
-                    card = card,
-                    expanded = card.id in state.expandedIds,
-                    stale = state.isStale,
-                    onClick = { onAction(LoungeAction.ToggleCard(card.id)) },
-                    onDecide = { id, allow -> onAction(LoungeAction.Decide(id, allow)) },
-                    onDraftChange = { text -> onAction(LoungeAction.DraftChanged(card.id, text)) },
-                    onSendPrompt = { onAction(LoungeAction.SendPrompt(card.id)) },
-                    modifier = Modifier.animateItem(),
+        }
+    }
+}
+
+@Composable
+private fun GroupMenuButton(selection: CardGrouping, onSelect: (CardGrouping) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    val label = if (selection == CardGrouping.NONE) {
+        stringResource(R.string.group_action)
+    } else {
+        stringResource(groupingLabelRes(selection))
+    }
+    Box {
+        TextButton(onClick = { expanded = true }) {
+            Text(
+                label,
+                color = if (selection != CardGrouping.NONE) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            CardGrouping.entries.forEach { grouping ->
+                val text = stringResource(groupingLabelRes(grouping))
+                DropdownMenuItem(
+                    text = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text,
+                                fontWeight = if (grouping == selection) FontWeight.SemiBold else FontWeight.Normal,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (grouping == selection) {
+                                Spacer(Modifier.width(12.dp))
+                                Text("✓", color = MaterialTheme.colorScheme.primary)
+                            }
+                        }
+                    },
+                    onClick = {
+                        expanded = false
+                        onSelect(grouping)
+                    },
+                )
+            }
+        }
+    }
+}
+
+private fun groupingLabelRes(grouping: CardGrouping): Int = when (grouping) {
+    CardGrouping.NONE -> R.string.group_none
+    CardGrouping.PROJECT -> R.string.group_project
+    CardGrouping.AGENT -> R.string.group_agent
+    CardGrouping.MODEL -> R.string.group_model
+    CardGrouping.STATUS -> R.string.group_status
+}
+
+@Composable
+private fun GroupHeaderRow(
+    group: CardGroup,
+    collapsed: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(10.dp),
+        color = Color.Transparent,
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+        ) {
+            Text(
+                if (collapsed) "▸" else "▾",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            when {
+                group.agent != null -> AgentIconBadge(agent = group.agent, size = 16.dp)
+                group.state != null -> Box(
+                    Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(LoungeColors.stateTint(group.state)),
+                )
+            }
+            Text(
+                group.title,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            group.subtitle?.let { subtitle ->
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+            } ?: Spacer(Modifier.weight(1f))
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHighest,
+            ) {
+                Text(
+                    group.cards.size.toString(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.dp),
                 )
             }
         }
@@ -353,9 +533,14 @@ private fun AgentCard(
                 stateDescription = expandedText
             },
     ) {
-        Column(Modifier.padding(12.dp).animateContentSize()) {
+        Column(Modifier.animateContentSize().padding(12.dp)) {
             Row(verticalAlignment = Alignment.Top) {
-                Avatar(state = card.state, color = LoungeColors.project(card.colorIndex), phaseSeconds = card.phaseSeconds)
+                Avatar(
+                    state = card.state,
+                    color = LoungeColors.project(card.colorIndex),
+                    agent = card.agent,
+                    phaseSeconds = card.phaseSeconds,
+                )
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -384,9 +569,15 @@ private fun AgentCard(
                     )
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         HostBadge(card.host)
+                        if (card.subagents.isEmpty() && card.subagentCount > 0) {
+                            HostBadge("↳ ${card.subagentCount}")
+                        }
                         ProgressLine(card, Modifier.weight(1f))
                     }
                 }
+            }
+            if (!expanded && card.subagents.isNotEmpty()) {
+                NestedSubagentRows(card.subagents, modifier = Modifier.padding(top = 8.dp))
             }
             card.approval?.let { approval -> ApprovalBox(approval, enabled = !stale, onDecide = onDecide) }
             if (expanded) {
@@ -512,6 +703,58 @@ private fun ProgressLine(card: CardUi, modifier: Modifier = Modifier) {
 }
 
 @Composable
+private fun NestedSubagentRows(subagents: List<CardUi.SubagentUi>, modifier: Modifier = Modifier) {
+    Row(modifier = modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(start = 6.dp)) {
+        Box(
+            Modifier
+                .width(2.dp)
+                .fillMaxHeight()
+                .padding(vertical = 2.dp)
+                .clip(RoundedCornerShape(1.dp))
+                .background(MaterialTheme.colorScheme.outlineVariant),
+        )
+        Spacer(Modifier.width(8.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.weight(1f)) {
+            subagents.forEach { sub ->
+                val bg = if (sub.state == SessionState.NEEDS_INPUT) {
+                    LoungeColors.NeedsInput.copy(alpha = 0.14f)
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerHigh
+                }
+                Surface(shape = RoundedCornerShape(8.dp), color = bg, modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    ) {
+                        Box(
+                            Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(LoungeColors.stateTint(sub.state)),
+                        )
+                        Text(
+                            sub.name,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                        )
+                        Text(
+                            sub.subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (sub.state == SessionState.NEEDS_INPUT) LoungeColors.NeedsInput else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun CardDetails(card: CardUi) {
     Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         card.modelLine?.let { DetailRow(stringResource(R.string.detail_model), it) }
@@ -519,7 +762,9 @@ private fun CardDetails(card: CardUi) {
         if (card.cwd.isNotEmpty()) DetailRow(stringResource(R.string.detail_folder), card.cwd)
         if (card.elapsed.isNotEmpty()) DetailRow(stringResource(R.string.detail_running_for), card.elapsed)
         if (card.lastEventAgo.isNotEmpty()) DetailRow(stringResource(R.string.detail_last_event), stringResource(R.string.ago, card.lastEventAgo))
-        if (card.subagentCount > 0) DetailRow(stringResource(R.string.detail_subagents), card.subagentCount.toString())
+        if (card.subagents.isEmpty() && card.subagentCount > 0) {
+            DetailRow(stringResource(R.string.detail_subagents), card.subagentCount.toString())
+        }
         card.context?.let { context ->
             DetailRow(stringResource(R.string.detail_context), context.text)
             LinearProgressIndicator(
@@ -529,10 +774,75 @@ private fun CardDetails(card: CardUi) {
                 modifier = Modifier.fillMaxWidth().height(4.dp),
             )
         }
+        if (card.subagents.isNotEmpty()) {
+            Text(
+                stringResource(R.string.detail_subagents_count, card.subagents.size),
+                style = MaterialTheme.typography.labelMedium,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+            card.subagents.forEach { sub -> SubagentDetailRow(sub) }
+        }
         card.lastMessage?.let { message -> LastReply(card.title, message) }
         if (card.tasks.isNotEmpty()) {
             Text(stringResource(R.string.detail_tasks), style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 4.dp))
             card.tasks.forEach { task -> TaskRow(task) }
+        }
+    }
+}
+
+@Composable
+private fun SubagentDetailRow(sub: CardUi.SubagentUi) {
+    val bg = if (sub.state == SessionState.NEEDS_INPUT) {
+        LoungeColors.NeedsInput.copy(alpha = 0.14f)
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerHighest
+    }
+    Surface(shape = RoundedCornerShape(10.dp), color = bg, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Box(
+                    Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(LoungeColors.stateTint(sub.state)),
+                )
+                Text(
+                    sub.name,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                sub.type?.takeIf { !it.equals(sub.name, ignoreCase = true) }?.let { type ->
+                    HostBadge(type)
+                }
+                if (sub.elapsed.isNotEmpty()) {
+                    Text(
+                        sub.elapsed,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    sub.subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (sub.state == SessionState.NEEDS_INPUT) LoungeColors.NeedsInput else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).padding(start = 13.dp),
+                )
+                sub.model?.let { model ->
+                    Text(
+                        model,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
+            }
         }
     }
 }
@@ -620,25 +930,34 @@ private fun TaskRow(task: CardUi.TaskUi) {
 
 private val previewCards = listOf(
     CardUi(
-        id = "a", title = "claude-huddle · Phone app", subtitle = "Allow Bash: ./gradlew test?", host = "Ghostty",
+        id = "a", agent = AgentKind.CLAUDE, title = "claude-huddle · Phone app", project = "claude-huddle",
+        subtitle = "Allow Bash: ./gradlew test?", host = "Ghostty",
         state = SessionState.NEEDS_INPUT, colorIndex = 0, phaseSeconds = 0f,
         progress = CardUi.ProgressUi(2, 5, "Writing tests"), elapsed = "42m", lastEventAgo = "5s",
-        modelLine = "opus · high", gitBranch = "main", cwd = "/Users/me/code/claude-huddle", subagentCount = 0,
-        context = CardUi.ContextUi("101k / 1M", 0.1f), lastMessage = null,
+        model = "claude-opus-5-5", modelLine = "opus · high", gitBranch = "main", cwd = "/Users/me/code/claude-huddle",
+        subagentCount = 0, context = CardUi.ContextUi("101k / 1M", 0.1f), lastMessage = null,
         tasks = listOf(CardUi.TaskUi("Protocol", TaskStatus.COMPLETED), CardUi.TaskUi("Writing tests", TaskStatus.IN_PROGRESS)),
         approval = CardUi.ApprovalUi("r1", "Run the unit tests", "./gradlew test", "Bash", isSent = false),
         prompt = CardUi.PromptUi("Also update the README", isSending = false),
     ),
     CardUi(
-        id = "b", title = "api · Fix login", subtitle = "Editing AuthService.kt", host = "Codex · Zed",
+        id = "b", agent = AgentKind.CODEX, title = "api · Fix login", project = "api",
+        subtitle = "Editing AuthService.kt", host = "Codex · Zed",
         state = SessionState.RUNNING, colorIndex = 3, phaseSeconds = 1f, progress = null, elapsed = "8m",
-        lastEventAgo = "1s", modelLine = null, gitBranch = null, cwd = "/Users/me/code/api", subagentCount = 2,
+        lastEventAgo = "1s", model = "gpt-5-codex", modelLine = "gpt-5-codex", gitBranch = null, cwd = "/Users/me/code/api",
+        subagentCount = 2,
+        subagents = listOf(
+            CardUi.SubagentUi("s1", "Audit auth tokens", "Explore", SessionState.RUNNING, "Searching for \"verifyJwt\"", "gpt-5-mini", "1m"),
+            CardUi.SubagentUi("s2", "Check tests", "Plan", SessionState.RUNNING, "Reading AuthTest.kt", null, "32s"),
+        ),
         context = null, lastMessage = null, tasks = emptyList(),
     ),
     CardUi(
-        id = "c", title = "site", subtitle = "Deployed the preview. All checks pass.", host = "Claude.app",
+        id = "c", agent = AgentKind.ANTIGRAVITY, title = "site", project = "site",
+        subtitle = "Deployed the preview. All checks pass.", host = "Antigravity · Ghostty",
         state = SessionState.IDLE, colorIndex = 1, phaseSeconds = 2f, progress = null, elapsed = "2h 10m",
-        lastEventAgo = "4m", modelLine = "sonnet", gitBranch = "feature/x", cwd = "/Users/me/code/site", subagentCount = 0,
+        lastEventAgo = "4m", model = "gemini-4-neon-medium", modelLine = "gemini-4-neon-medium",
+        gitBranch = "feature/x", cwd = "/Users/me/code/site", subagentCount = 0,
         context = null, lastMessage = "Deployed the preview. All checks pass.", tasks = emptyList(),
     ),
 )

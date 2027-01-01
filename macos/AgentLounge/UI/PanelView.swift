@@ -17,6 +17,7 @@ struct PanelView: View {
     let onHeightChange: (CGFloat) -> Void
 
     @State private var expandedIDs: Set<AgentSession.ID> = []
+    @State private var collapsedGroupIDs: Set<String> = []
     @State private var listHeight: CGFloat = 0
 
     var body: some View {
@@ -25,8 +26,15 @@ struct PanelView: View {
             PanelHeader(
                 count: sessions.count,
                 topState: store.summary.topState,
+                groupBy: preferences.groupBy,
                 isMuted: preferences.isMuted,
                 isPinned: preferences.isPinned,
+                onSelectGrouping: { grouping in
+                    withAnimation(.snappy(duration: 0.2)) {
+                        preferences.groupBy = grouping
+                        collapsedGroupIDs.removeAll()
+                    }
+                },
                 actions: actions
             )
             if preferences.showsUsage {
@@ -39,15 +47,26 @@ struct PanelView: View {
             } else {
                 ScrollView(.vertical) {
                     VStack(spacing: 8) {
-                        ForEach(sessions) { session in
-                            TileView(
-                                session: session,
-                                isExpanded: expandedIDs.contains(session.id),
-                                onToggleExpand: { toggleExpanded(session.id) },
-                                onFocus: { store.focus(session.id) },
-                                onHide: { store.hide(session.id) },
-                                onDelete: { store.delete(session.id) }
-                            )
+                        if preferences.groupBy == .none {
+                            ForEach(sessions) { session in
+                                tileRow(for: session)
+                            }
+                        } else {
+                            let groups = SessionGrouper.groups(for: sessions, by: preferences.groupBy)
+                            ForEach(groups) { group in
+                                let isCollapsed = collapsedGroupIDs.contains(group.id)
+                                GroupSectionHeader(
+                                    group: group,
+                                    grouping: preferences.groupBy,
+                                    isCollapsed: isCollapsed,
+                                    onToggle: { toggleGroup(group.id) }
+                                )
+                                if !isCollapsed {
+                                    ForEach(group.sessions) { session in
+                                        tileRow(for: session)
+                                    }
+                                }
+                            }
                         }
                     }
                     .padding(.horizontal, 10)
@@ -76,6 +95,18 @@ struct PanelView: View {
         }
     }
 
+    @ViewBuilder
+    private func tileRow(for session: AgentSession) -> some View {
+        TileView(
+            session: session,
+            isExpanded: expandedIDs.contains(session.id),
+            onToggleExpand: { toggleExpanded(session.id) },
+            onFocus: { store.focus(session.id) },
+            onHide: { store.hide(session.id) },
+            onDelete: { store.delete(session.id) }
+        )
+    }
+
     private func toggleExpanded(_ id: AgentSession.ID) {
         withAnimation(.snappy(duration: 0.25)) {
             if expandedIDs.contains(id) {
@@ -85,13 +116,25 @@ struct PanelView: View {
             }
         }
     }
+
+    private func toggleGroup(_ id: String) {
+        withAnimation(.snappy(duration: 0.2)) {
+            if collapsedGroupIDs.contains(id) {
+                collapsedGroupIDs.remove(id)
+            } else {
+                collapsedGroupIDs.insert(id)
+            }
+        }
+    }
 }
 
 struct PanelHeader: View {
     let count: Int
     let topState: SessionState?
+    let groupBy: SessionGrouping
     let isMuted: Bool
     let isPinned: Bool
+    let onSelectGrouping: (SessionGrouping) -> Void
     let actions: PanelActions
 
     var body: some View {
@@ -107,6 +150,7 @@ struct PanelHeader: View {
                 .monospacedDigit()
                 .foregroundStyle(.secondary)
             Spacer(minLength: 8)
+            GroupMenuButton(selection: groupBy, onSelect: onSelectGrouping)
             HeaderButton(
                 systemImage: isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill",
                 help: isMuted ? "Unmute sounds" : "Mute sounds",
@@ -126,6 +170,106 @@ struct PanelHeader: View {
         .contentShape(.rect)
         // Drag the pinned panel by its header.
         .gesture(WindowDragGesture(), including: isPinned ? .all : .subviews)
+    }
+}
+
+private struct GroupMenuButton: View {
+    let selection: SessionGrouping
+    let onSelect: (SessionGrouping) -> Void
+
+    @State private var isHovering = false
+
+    var body: some View {
+        Menu {
+            ForEach(SessionGrouping.allCases, id: \.self) { grouping in
+                Button {
+                    onSelect(grouping)
+                } label: {
+                    HStack {
+                        Label(grouping.label, systemImage: grouping.symbol)
+                        if grouping == selection {
+                            Spacer()
+                            Image(systemName: "checkmark")
+                        }
+                    }
+                }
+            }
+        } label: {
+            Image(systemName: "rectangle.3.group")
+                .font(.system(size: 12, weight: .semibold))
+                .frame(width: 26, height: 24)
+                .foregroundStyle(selection != .none ? AnyShapeStyle(.tint) : AnyShapeStyle(isHovering ? .primary : .secondary))
+                .background(
+                    Circle().fill(Color.primary.opacity(isHovering ? 0.10 : 0))
+                )
+                .contentShape(.rect)
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help(selection == .none ? "Group sessions" : "Grouped by \(selection.label)")
+        .accessibilityLabel(selection == .none ? "Group sessions" : "Grouped by \(selection.label)")
+        .onHover { isHovering = $0 }
+    }
+}
+
+private struct GroupSectionHeader: View {
+    let group: SessionGroup
+    let grouping: SessionGrouping
+    let isCollapsed: Bool
+    let onToggle: () -> Void
+
+    @State private var isHovering = false
+
+    var body: some View {
+        Button(action: onToggle) {
+            HStack(spacing: 6) {
+                Image(systemName: isCollapsed ? "chevron.right" : "chevron.down")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(.tertiary)
+                    .frame(width: 10)
+                if let agent = group.agent {
+                    AgentIconBadge(agent: agent, size: 15)
+                } else if let state = group.state {
+                    Circle()
+                        .fill(state.tint)
+                        .frame(width: 8, height: 8)
+                } else {
+                    Image(systemName: grouping.symbol)
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                }
+                Text(group.title)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.primary.opacity(0.85))
+                    .lineLimit(1)
+                if let subtitle = group.subtitle {
+                    Text(subtitle)
+                        .font(.caption2.monospaced())
+                        .foregroundStyle(.tertiary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                Spacer(minLength: 4)
+                Text("\(group.sessions.count)")
+                    .font(.caption2.weight(.semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 1)
+                    .background(Capsule().fill(Color.primary.opacity(0.08)))
+            }
+            .padding(.horizontal, 6)
+            .padding(.vertical, 4)
+            .background(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(Color.primary.opacity(isHovering ? 0.06 : 0))
+            )
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovering = $0 }
+        .padding(.top, 2)
     }
 }
 
@@ -164,7 +308,7 @@ private struct EmptyLoungeView: View {
                 .frame(width: 44, height: 52)
             Text("No agents running")
                 .font(.headline)
-            Text("Sessions show up here when Claude Code or Codex starts. The agents need the Agent Lounge hooks.")
+            Text("Sessions show up here when Claude Code, Codex, or Antigravity starts. The agents need the Agent Lounge hooks.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)

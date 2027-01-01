@@ -96,7 +96,7 @@ nonisolated enum ClaudeFiles {
 nonisolated enum GitInfo {
     /// Current branch of the repository that contains `directory`. Short hash when detached.
     static func branch(at directory: String) -> String? {
-        var url = URL(fileURLWithPath: directory)
+        var url = URL(fileURLWithPath: directory).standardizedFileURL
         let fileManager = FileManager.default
         for _ in 0..<32 {
             let dotGit = url.appending(path: ".git")
@@ -106,11 +106,8 @@ nonisolated enum GitInfo {
                 if isDirectory.boolValue {
                     gitDirectory = dotGit
                 } else {
-                    // Worktree or submodule: ".git" is a file "gitdir: <path>".
-                    guard let text = try? String(contentsOf: dotGit, encoding: .utf8),
-                          let line = text.split(separator: "\n").first, line.hasPrefix("gitdir:") else { return nil }
-                    let path = line.dropFirst("gitdir:".count).trimmingCharacters(in: .whitespaces)
-                    gitDirectory = URL(fileURLWithPath: path, relativeTo: url)
+                    guard let resolved = resolveGitDir(fromDotGitFile: dotGit, relativeTo: url) else { return nil }
+                    gitDirectory = resolved
                 }
                 guard let head = try? String(contentsOf: gitDirectory.appending(path: "HEAD"), encoding: .utf8)
                     .trimmingCharacters(in: .whitespacesAndNewlines) else { return nil }
@@ -124,5 +121,68 @@ nonisolated enum GitInfo {
             url = parent
         }
         return nil
+    }
+
+    /// Canonical root folder of the git repository containing `directory`, mapping linked
+    /// worktrees back to the shared repository root. Returns `nil` outside a git repo.
+    static func projectRoot(at directory: String) -> String? {
+        let trimmed = directory.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let fileManager = FileManager.default
+        var url = URL(fileURLWithPath: trimmed).standardizedFileURL
+        for _ in 0..<32 {
+            let dotGit = url.appending(path: ".git")
+            var isDirectory: ObjCBool = false
+            if fileManager.fileExists(atPath: dotGit.path, isDirectory: &isDirectory) {
+                if isDirectory.boolValue {
+                    return canonicalPath(url)
+                }
+                // ".git" is a file ("gitdir: <path>"): linked worktree or submodule.
+                guard let gitDirectory = resolveGitDir(fromDotGitFile: dotGit, relativeTo: url) else {
+                    return canonicalPath(url)
+                }
+                // Linked worktrees write a `commondir` file pointing to the shared `.git` dir.
+                // Submodules do not, so they stay rooted at their own checkout folder.
+                let commonDirFile = gitDirectory.appending(path: "commondir")
+                guard let commonText = try? String(contentsOf: commonDirFile, encoding: .utf8)
+                    .trimmingCharacters(in: .whitespacesAndNewlines),
+                      !commonText.isEmpty else {
+                    return canonicalPath(url)
+                }
+                let commonDir = resolveRelative(commonText, toDirectory: gitDirectory)
+                let folderName = commonDir.lastPathComponent
+                if folderName == ".git" || folderName == ".bare" {
+                    return canonicalPath(commonDir.deletingLastPathComponent())
+                }
+                return canonicalPath(commonDir)
+            }
+            let parent = url.deletingLastPathComponent()
+            if parent.path == url.path { return nil }
+            url = parent
+        }
+        return nil
+    }
+
+    private static func resolveGitDir(fromDotGitFile dotGit: URL, relativeTo directory: URL) -> URL? {
+        guard let text = try? String(contentsOf: dotGit, encoding: .utf8),
+              let line = text.split(whereSeparator: \.isNewline).first,
+              line.hasPrefix("gitdir:") else { return nil }
+        let path = line.dropFirst("gitdir:".count).trimmingCharacters(in: .whitespaces)
+        guard !path.isEmpty else { return nil }
+        return resolveRelative(path, toDirectory: directory)
+    }
+
+    private static func resolveRelative(_ path: String, toDirectory base: URL) -> URL {
+        if path.hasPrefix("/") {
+            return URL(fileURLWithPath: path).standardizedFileURL
+        }
+        let baseDir = URL(fileURLWithPath: base.path, isDirectory: true)
+        return URL(fileURLWithPath: path, relativeTo: baseDir).standardizedFileURL
+    }
+
+    private static func canonicalPath(_ url: URL) -> String {
+        let resolved = url.resolvingSymlinksInPath().standardizedFileURL.path
+        if resolved == "/" { return "/" }
+        return resolved.hasSuffix("/") ? String(resolved.dropLast()) : resolved
     }
 }

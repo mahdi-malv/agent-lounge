@@ -25,6 +25,7 @@ nonisolated enum ClaudeAdapter {
             effort: effort,
             title: payload["session_title"]?.stringValue,
             agentId: payload["agent_id"]?.stringValue,
+            agentType: payload["agent_type"]?.stringValue,
             host: envelope.host,
             payload: payload
         )
@@ -44,8 +45,8 @@ nonisolated enum ClaudeAdapter {
         case "PostToolUseFailure": return .postToolUseFailure(tool, error: string("error"))
         case "PermissionRequest": return .permissionRequest(tool)
         case "Notification": return .notification(type: string("notification_type"), message: string("message"))
-        case "SubagentStart": return .subagentStart
-        case "SubagentStop": return .subagentStop
+        case "SubagentStart": return .subagentStart(type: string("agent_type"), name: string("agent_name") ?? string("description"))
+        case "SubagentStop": return .subagentStop(type: string("agent_type"), lastMessage: string("last_assistant_message"))
         case "TaskCreated": return .taskCreated(id: string("task_id"), subject: string("task_subject"))
         case "TaskCompleted": return .taskCompleted(id: string("task_id"))
         case "Stop": return .stop(lastMessage: string("last_assistant_message"))

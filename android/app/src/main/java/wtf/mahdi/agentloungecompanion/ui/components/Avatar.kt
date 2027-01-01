@@ -8,14 +8,18 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -36,6 +40,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import wtf.mahdi.agentloungecompanion.R
+import wtf.mahdi.agentloungecompanion.protocol.AgentKind
 import wtf.mahdi.agentloungecompanion.protocol.SessionState
 import wtf.mahdi.agentloungecompanion.ui.theme.LoungeColors
 import kotlin.math.abs
@@ -51,21 +56,44 @@ fun Avatar(
     state: SessionState,
     color: Color,
     modifier: Modifier = Modifier,
+    agent: AgentKind? = null,
     phaseSeconds: Float = 0f,
 ) {
     val animated = state == SessionState.RUNNING || state == SessionState.NEEDS_INPUT
     val time = avatarTime(animated && !animationsOff())
-    val label = stringResource(R.string.cd_avatar, stringResource(stateLabel(state)))
-    Canvas(
+    val stateText = stringResource(stateLabel(state))
+    val label = if (agent != null) {
+        stringResource(R.string.cd_avatar_agent, agentLabel(agent), stateText)
+    } else {
+        stringResource(R.string.cd_avatar, stateText)
+    }
+    Box(
         modifier = modifier
             .size(width = 40.dp, height = 47.dp)
             .semantics { contentDescription = label },
     ) {
-        val t = time.value.let { if (it == 0f) 0f else it + phaseSeconds }
-        scale(size.width / DESIGN_W, size.height / DESIGN_H, pivot = Offset.Zero) {
-            AvatarPainter(state, color, t).paint(this)
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val t = time.value.let { if (it == 0f) 0f else it + phaseSeconds }
+            scale(size.width / DESIGN_W, size.height / DESIGN_H, pivot = Offset.Zero) {
+                AvatarPainter(state, color, t).paint(this)
+            }
+        }
+        if (agent != null) {
+            AgentIconBadge(
+                agent = agent,
+                size = 16.dp,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .offset(x = 0.dp, y = 3.dp),
+            )
         }
     }
+}
+
+fun agentLabel(agent: AgentKind): String = when (agent) {
+    AgentKind.CLAUDE -> "Claude"
+    AgentKind.CODEX -> "Codex"
+    AgentKind.ANTIGRAVITY -> "Antigravity"
 }
 
 fun stateLabel(state: SessionState): Int = when (state) {

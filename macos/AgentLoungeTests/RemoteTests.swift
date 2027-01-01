@@ -169,9 +169,10 @@ struct RemoteHandshakeTests {
 struct RemoteCardTests {
     @Test func cardFromSession() throws {
         var session = AgentSession(
-            id: "claude:s1", agent: .claude, host: .terminal("Ghostty"), state: .running, cwd: "/Users/u/code/app",
+            id: "claude:s1", agent: .claude, host: .terminal("Ghostty"), state: .running, cwd: "/Users/u/code/app-wt",
             startedAt: Date(timeIntervalSince1970: 100), lastEventAt: Date(timeIntervalSince1970: 200)
         )
+        session.projectRoot = "/Users/u/code/app"
         session.activity = "Editing Foo.swift"
         session.pid = 42
         session.lastAssistantMessage = String(repeating: "a", count: RemoteProtocol.maxMessageLength + 10)
@@ -179,11 +180,28 @@ struct RemoteCardTests {
             AgentTask(id: "1", subject: "Write", activeForm: "Writing", status: .completed),
             AgentTask(id: "2", subject: "Test", activeForm: "Testing", status: .inProgress),
         ]
+        session.subagents = [
+            AgentSubagent(
+                id: "sub-1",
+                type: "Explore",
+                name: "Audit code",
+                state: .running,
+                activity: "Reading App.swift",
+                startedAt: Date(timeIntervalSince1970: 150),
+                lastEventAt: Date(timeIntervalSince1970: 190)
+            ),
+        ]
         let card = RemoteCard(session)
         #expect(card.title == "app")
+        #expect(card.project == "app")
+        #expect(card.projectRoot == "/Users/u/code/app")
+        #expect(card.cwd == "/Users/u/code/app-wt")
         #expect(card.subtitle == "Editing Foo.swift")
         #expect(card.host == "Ghostty")
         #expect(card.progress == RemoteCard.Progress(done: 1, total: 2, label: "Testing"))
+        #expect(card.subagentCount == 1)
+        #expect(card.subagents?.count == 1)
+        #expect(card.subagents?.first?.name == "Audit code")
         #expect(card.lastMessage?.count == RemoteProtocol.maxMessageLength + 1)
 
         let message = ServerMessage(type: .snapshot, sessions: [card], sentAt: Date(timeIntervalSince1970: 300))

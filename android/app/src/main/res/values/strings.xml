@@ -71,14 +71,26 @@
     <string name="detail_running_for">Running for</string>
     <string name="detail_last_event">Last event</string>
     <string name="detail_subagents">Subagents</string>
+    <string name="detail_subagents_count">Subagents (%d)</string>
     <string name="detail_context">Context</string>
     <string name="detail_tasks">Tasks</string>
     <string name="detail_last_reply">Last reply</string>
     <string name="action_read_all">Read all</string>
     <string name="ago">%s ago</string>
     <string name="cd_avatar">Agent, %s</string>
+    <string name="cd_avatar_agent">%1$s agent, %2$s</string>
     <string name="cd_expanded">Expanded</string>
     <string name="cd_collapsed">Collapsed</string>
+
+    <!-- Grouping -->
+    <string name="group_action">Group</string>
+    <string name="group_none">None</string>
+    <string name="group_project">Project</string>
+    <string name="group_agent">Agent</string>
+    <string name="group_model">Model</string>
+    <string name="group_status">Status</string>
+    <string name="group_unknown_project">Unknown project</string>
+    <string name="group_unknown_model">Unknown model</string>
 
     <!-- Settings -->
     <string name="settings_title">Settings</string>

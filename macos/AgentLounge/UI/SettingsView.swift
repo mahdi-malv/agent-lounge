@@ -153,6 +153,11 @@ private struct PanelSection: View {
             Toggle("Show plan usage", isOn: $preferences.showsUsage)
             Toggle("Claude usage (reads the Claude Code sign-in from the Keychain)", isOn: $preferences.claudeUsageEnabled)
                 .disabled(!preferences.showsUsage)
+            Picker("Group sessions by", selection: $preferences.groupBy) {
+                ForEach(SessionGrouping.allCases, id: \.self) { grouping in
+                    Text(grouping.label).tag(grouping)
+                }
+            }
             Picker("Hide done cards after", selection: $preferences.autoHideDoneMinutes) {
                 ForEach(Preferences.autoHideChoices, id: \.self) { minutes in
                     Text(Self.label(minutes)).tag(minutes)

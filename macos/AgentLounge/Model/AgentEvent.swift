@@ -10,8 +10,8 @@ nonisolated struct AgentEvent: Sendable {
         case postToolUseFailure(ToolCall, error: String?)
         case permissionRequest(ToolCall)
         case notification(type: String?, message: String?)
-        case subagentStart
-        case subagentStop
+        case subagentStart(type: String?, name: String?)
+        case subagentStop(type: String?, lastMessage: String?)
         case taskCreated(id: String?, subject: String?)
         case taskCompleted(id: String?)
         case stop(lastMessage: String?)
@@ -38,6 +38,8 @@ nonisolated struct AgentEvent: Sendable {
     var title: String?
     /// Set when the event comes from inside a subagent.
     var agentId: String?
+    /// Subagent role/type when reported (e.g. "Explore", "Plan").
+    var agentType: String? = nil
     var host: HostInfo
     /// Raw hook payload, for fields the adapter does not map yet.
     var payload: JSONValue
@@ -57,8 +59,8 @@ nonisolated extension AgentEvent.Kind {
         case .postToolUseFailure(let tool, _): "PostToolUseFailure \(tool.name)"
         case .permissionRequest(let tool): "PermissionRequest \(tool.name)"
         case .notification(let type, _): "Notification \(type ?? "-")"
-        case .subagentStart: "SubagentStart"
-        case .subagentStop: "SubagentStop"
+        case .subagentStart(let type, _): type.map { "SubagentStart \($0)" } ?? "SubagentStart"
+        case .subagentStop(let type, _): type.map { "SubagentStop \($0)" } ?? "SubagentStop"
         case .taskCreated: "TaskCreated"
         case .taskCompleted: "TaskCompleted"
         case .stop: "Stop"

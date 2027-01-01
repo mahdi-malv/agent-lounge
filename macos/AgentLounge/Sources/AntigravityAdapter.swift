@@ -28,7 +28,8 @@ nonisolated enum AntigravityAdapter {
             model: model,
             effort: nil,
             title: nil,
-            agentId: nil,
+            agentId: payload["agentId"]?.stringValue ?? payload["subagentId"]?.stringValue,
+            agentType: payload["agentType"]?.stringValue ?? payload["subagentType"]?.stringValue,
             host: envelope.host,
             payload: payload
         )
@@ -67,6 +68,16 @@ nonisolated enum AntigravityAdapter {
                 return .interrupt
             }
             return .stop(lastMessage: nil)
+        case "SubagentStart":
+            return .subagentStart(
+                type: string("agentType") ?? string("subagentType"),
+                name: string("agentName") ?? string("role") ?? string("description")
+            )
+        case "SubagentStop":
+            return .subagentStop(
+                type: string("agentType") ?? string("subagentType"),
+                lastMessage: string("lastMessage")
+            )
         case "Notification":
             return .notification(type: string("notificationType") ?? string("type"), message: string("message"))
         case "SessionEnd":

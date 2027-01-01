@@ -90,6 +90,67 @@ struct SessionReducerTests {
         #expect(session.subagentCount == 0)
     }
 
+    @Test func keyedSubagentsTrackActivityModelAndPermissions() {
+        var session = run([
+            TestEvents.event("SessionStart", sentAt: 1_000, extra: ["source": "startup", "model": "claude-opus-5-5"]),
+            TestEvents.event("UserPromptSubmit", sentAt: 1_001),
+            TestEvents.event("PreToolUse", sentAt: 1_002, extra: [
+                "tool_name": "Agent",
+                "tool_input": ["subagent_type": "Explore", "description": "Audit auth flow"],
+                "tool_use_id": "toolu_agent_1",
+            ]),
+            TestEvents.event("SubagentStart", sentAt: 1_003, extra: [
+                "agent_id": "sub-1",
+                "agent_type": "Explore",
+                "model": "claude-haiku-5-5",
+            ]),
+        ])
+        #expect(session.model == "claude-opus-5-5")
+        #expect(session.activity == "Subagent: Audit auth flow")
+        #expect(session.subagentCount == 1)
+        #expect(session.subagents.count == 1)
+        #expect(session.subagents[0].id == "sub-1")
+        #expect(session.subagents[0].displayName == "Audit auth flow")
+        #expect(session.subagents[0].type == "Explore")
+        #expect(session.subagents[0].model == "claude-haiku-5-5")
+
+        // Subagent tool call updates only the subagent, not parent model or parent activity.
+        SessionReducer.apply(TestEvents.event("PreToolUse", sentAt: 1_004, extra: [
+            "agent_id": "sub-1",
+            "model": "claude-haiku-5-5",
+            "tool_name": "Grep",
+            "tool_input": ["pattern": "verifyToken"],
+        ]), to: &session)
+        #expect(session.model == "claude-opus-5-5")
+        #expect(session.activity == "Subagent: Audit auth flow")
+        #expect(session.subagents[0].activity == "Searching for “verifyToken”")
+
+        // Permission request inside subagent surfaces needsInput on parent too.
+        SessionReducer.apply(TestEvents.event("PermissionRequest", sentAt: 1_005, extra: [
+            "agent_id": "sub-1",
+            "tool_name": "Bash",
+            "tool_input": ["command": "npm test"],
+        ]), to: &session)
+        #expect(session.state == .needsInput)
+        #expect(session.attention == "Audit auth flow: Allow Bash: npm test?")
+        #expect(session.subagents[0].state == .needsInput)
+
+        // PostToolUse unblocks both subagent and parent.
+        SessionReducer.apply(TestEvents.event("PostToolUse", sentAt: 1_006, extra: [
+            "agent_id": "sub-1",
+            "tool_name": "Bash",
+            "tool_input": ["command": "npm test"],
+        ]), to: &session)
+        #expect(session.state == .running)
+        #expect(session.attention == nil)
+        #expect(session.subagents[0].state == .running)
+
+        // SubagentStop removes the subagent cleanly.
+        SessionReducer.apply(TestEvents.event("SubagentStop", sentAt: 1_007, extra: ["agent_id": "sub-1"]), to: &session)
+        #expect(session.subagents.isEmpty)
+        #expect(session.subagentCount == 0)
+    }
+
     @Test func lastEventTimeNeverGoesBack() {
         let session = run([TestEvents.event("UserPromptSubmit", sentAt: 2_000), TestEvents.event("PreToolUse", sentAt: 1_500, extra: TestEvents.bash("ls"))])
         #expect(session.lastEventAt == Date(timeIntervalSince1970: 2_000))
@@ -162,5 +223,92 @@ struct SessionStoreTests {
         #expect(StoreSummary(states: [.idle]).counts == [StateCount(state: .idle, count: 1)])
         #expect(StoreSummary(states: []).counts.isEmpty)
         #expect(StoreSummary(states: []).topState == nil)
+    }
+}
+
+struct SessionGroupingTests {
+    private func sampleSessions() -> [AgentSession] {
+        let now = Date(timeIntervalSince1970: 10_000)
+        var worktree = AgentSession(id: "3", agent: .antigravity, host: .terminal("Ghostty"), state: .running, cwd: "/worktrees/alpha-feat/", startedAt: now, lastEventAt: now, model: nil)
+        worktree.projectRoot = "/code/alpha"
+        return [
+            AgentSession(id: "1", agent: .codex, host: .cmux, state: .idle, cwd: "/code/zeta", startedAt: now, lastEventAt: now, model: "gpt-5-codex"),
+            AgentSession(id: "2", agent: .claude, host: .zed, state: .needsInput, cwd: "/code/alpha", startedAt: now, lastEventAt: now, model: "claude-opus-5-5"),
+            worktree,
+            AgentSession(id: "4", agent: .claude, host: .claudeApp, state: .error, cwd: "", startedAt: now, lastEventAt: now, model: "claude-opus-5-5"),
+        ]
+    }
+
+    @Test func groupsByProjectAggregatingWorktrees() {
+        let groups = SessionGrouper.groups(for: sampleSessions(), by: .project)
+        #expect(groups.map(\.title) == ["alpha", "zeta", "Unknown project"])
+        #expect(groups[0].sessions.map(\.id) == ["2", "3"])
+        #expect(groups[0].subtitle == "/code/alpha")
+        #expect(groups[0].sessions[1].projectName == "alpha")
+    }
+
+    @Test func groupsByAgentInCanonicalOrder() {
+        let groups = SessionGrouper.groups(for: sampleSessions(), by: .agent)
+        #expect(groups.map(\.agent) == [.claude, .codex, .antigravity])
+        #expect(groups.map { $0.sessions.count } == [2, 1, 1])
+    }
+
+    @Test func groupsByModelWithUnknownLast() {
+        let groups = SessionGrouper.groups(for: sampleSessions(), by: .model)
+        #expect(groups.map(\.title) == ["claude-opus-5-5", "gpt-5-codex", "Unknown model"])
+        #expect(groups[0].sessions.map(\.id) == ["2", "4"])
+    }
+
+    @Test func groupsByStatusInUrgencyOrder() {
+        let groups = SessionGrouper.groups(for: sampleSessions(), by: .status)
+        #expect(groups.map(\.state) == [.needsInput, .error, .running, .idle])
+    }
+
+    @Test func gitInfoResolvesRepoWorktreesBareAndSubmodules() throws {
+        let fm = FileManager.default
+        let tmp = fm.temporaryDirectory.appending(path: "agent-lounge-git-\(UUID().uuidString)")
+        try fm.createDirectory(at: tmp, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: tmp) }
+        let canonicalTmp = tmp.resolvingSymlinksInPath().standardizedFileURL
+
+        // 1. Regular repo + subfolder
+        let repo = tmp.appending(path: "my-app")
+        let sub = repo.appending(path: "packages/core")
+        try fm.createDirectory(at: repo.appending(path: ".git/worktrees/feat"), withIntermediateDirectories: true)
+        try fm.createDirectory(at: sub, withIntermediateDirectories: true)
+        let expectedRepo = canonicalTmp.appending(path: "my-app").path
+        #expect(GitInfo.projectRoot(at: repo.path) == expectedRepo)
+        #expect(GitInfo.projectRoot(at: sub.path) == expectedRepo)
+
+        // 2. Linked worktree (relative gitdir + commondir "../..")
+        let wt = tmp.appending(path: "my-app-feat")
+        let wtSub = wt.appending(path: "ios")
+        try fm.createDirectory(at: wtSub, withIntermediateDirectories: true)
+        try "gitdir: ../my-app/.git/worktrees/feat\n".write(to: wt.appending(path: ".git"), atomically: true, encoding: .utf8)
+        try "../..\n".write(to: repo.appending(path: ".git/worktrees/feat/commondir"), atomically: true, encoding: .utf8)
+        #expect(GitInfo.projectRoot(at: wt.path) == expectedRepo)
+        #expect(GitInfo.projectRoot(at: wtSub.path) == expectedRepo)
+
+        // 3. Submodule (.git file with gitdir, no commondir) stays rooted at submodule folder
+        let submod = repo.appending(path: "libs/sub")
+        let submodGitDir = repo.appending(path: ".git/modules/libs/sub")
+        try fm.createDirectory(at: submod, withIntermediateDirectories: true)
+        try fm.createDirectory(at: submodGitDir, withIntermediateDirectories: true)
+        try "gitdir: ../../.git/modules/libs/sub\n".write(to: submod.appending(path: ".git"), atomically: true, encoding: .utf8)
+        #expect(GitInfo.projectRoot(at: submod.path) == canonicalTmp.appending(path: "my-app/libs/sub").path)
+
+        // 4. Bare repo worktree
+        let bare = tmp.appending(path: "api.git")
+        try fm.createDirectory(at: bare.appending(path: "worktrees/main"), withIntermediateDirectories: true)
+        try "../..\n".write(to: bare.appending(path: "worktrees/main/commondir"), atomically: true, encoding: .utf8)
+        let bareWt = tmp.appending(path: "api-main")
+        try fm.createDirectory(at: bareWt, withIntermediateDirectories: true)
+        try "gitdir: \(bare.appending(path: "worktrees/main").path)\n".write(to: bareWt.appending(path: ".git"), atomically: true, encoding: .utf8)
+        #expect(GitInfo.projectRoot(at: bareWt.path) == canonicalTmp.appending(path: "api.git").path)
+
+        // 5. Non-git directory
+        let plain = tmp.appending(path: "notes")
+        try fm.createDirectory(at: plain, withIntermediateDirectories: true)
+        #expect(GitInfo.projectRoot(at: plain.path) == nil)
     }
 }

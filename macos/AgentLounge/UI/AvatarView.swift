@@ -10,6 +10,7 @@ import SwiftUI
 struct AvatarView: View {
     let state: SessionState
     let color: Color
+    var agent: AgentKind? = nil
     var phase: Double = 0
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -25,9 +26,18 @@ struct AvatarView: View {
                 AvatarPainter(state: state, color: color, time: time).paint(in: &context, size: size)
             }
         }
+        .overlay(alignment: .topLeading) {
+            if let agent {
+                GeometryReader { proxy in
+                    let badgeSize = max(10, proxy.size.width * 0.38)
+                    AgentIconBadge(agent: agent, size: badgeSize)
+                        .offset(x: -proxy.size.width * 0.04, y: proxy.size.height * 0.08)
+                }
+            }
+        }
         .aspectRatio(AvatarPainter.designSize.width / AvatarPainter.designSize.height, contentMode: .fit)
         .accessibilityElement()
-        .accessibilityLabel("Agent, \(state.label)")
+        .accessibilityLabel(agent.map { "\($0.label) agent, \(state.label)" } ?? "Agent, \(state.label)")
     }
 }
 

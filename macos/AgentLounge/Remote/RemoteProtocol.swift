@@ -124,12 +124,26 @@ nonisolated struct RemoteCard: Codable, Equatable, Sendable {
         var limitTokens: Int
     }
 
+    struct Subagent: Codable, Equatable, Sendable {
+        var id: String
+        var name: String
+        var type: String?
+        var state: SessionState
+        var activity: String?
+        var attention: String?
+        var model: String?
+        var startedAt: Date
+        var lastEventAt: Date
+    }
+
     var id: String
     var agent: AgentKind
     var host: String
     var state: SessionState
     var title: String
     var project: String
+    /// Canonical project root (shared across git worktrees). Optional for older Macs.
+    var projectRoot: String? = nil
     var subtitle: String
     var activity: String?
     var attention: String?
@@ -143,6 +157,7 @@ nonisolated struct RemoteCard: Codable, Equatable, Sendable {
     var startedAt: Date
     var lastEventAt: Date
     var subagentCount: Int
+    var subagents: [Subagent]? = nil
     var context: Context?
     var lastMessage: String?
     /// Open permission request that the phone may answer.
@@ -186,6 +201,8 @@ extension RemoteCard {
         state = session.state
         title = session.displayTitle
         project = session.projectName
+        let resolvedRoot = session.projectPath
+        projectRoot = resolvedRoot.isEmpty ? nil : resolvedRoot
         subtitle = session.subtitle
         activity = session.activity
         attention = session.attention
@@ -198,7 +215,20 @@ extension RemoteCard {
         cwd = session.cwd
         startedAt = session.startedAt
         lastEventAt = session.lastEventAt
-        subagentCount = session.subagentCount
+        subagentCount = max(session.subagentCount, session.subagents.count)
+        subagents = session.subagents.isEmpty ? nil : session.subagents.map { sub in
+            Subagent(
+                id: sub.id,
+                name: sub.displayName,
+                type: sub.type,
+                state: sub.state,
+                activity: sub.activity,
+                attention: sub.attention,
+                model: sub.model,
+                startedAt: sub.startedAt,
+                lastEventAt: sub.lastEventAt
+            )
+        }
         context = session.context.map { Context(usedTokens: $0.usedTokens, limitTokens: $0.limitTokens) }
         lastMessage = session.lastAssistantMessage.map { text in
             text.count > RemoteProtocol.maxMessageLength

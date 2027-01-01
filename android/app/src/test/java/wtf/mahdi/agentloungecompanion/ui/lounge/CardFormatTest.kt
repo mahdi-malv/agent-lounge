@@ -3,6 +3,8 @@ package wtf.mahdi.agentloungecompanion.ui.lounge
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import wtf.mahdi.agentloungecompanion.data.CardGrouping
+import wtf.mahdi.agentloungecompanion.protocol.AgentKind
 import wtf.mahdi.agentloungecompanion.protocol.RemoteCard
 import wtf.mahdi.agentloungecompanion.protocol.SessionState
 import wtf.mahdi.agentloungecompanion.protocol.TaskStatus
@@ -81,5 +83,51 @@ class CardFormatTest {
         assertEquals(CardUi.PromptUi("hi", isSending = true), CardFormat.toUi(ghostty, 0, drafts = mapOf("a" to "hi"), sendingPrompts = setOf("a")).prompt)
         assertNull(CardFormat.toUi(other, 0, drafts = mapOf("b" to "hi")).prompt)
         assertEquals(false, CardUi.PromptUi(" ", isSending = false).canSend)
+    }
+
+    @Test
+    fun mapsSubagentsAndGroupsCards() {
+        val cards = listOf(
+            RemoteCard(
+                id = "1", agent = AgentKind.CODEX, state = SessionState.IDLE, cwd = "/Users/u/code/zeta",
+                model = "gpt-5-codex",
+            ),
+            RemoteCard(
+                id = "2", agent = AgentKind.CLAUDE, state = SessionState.NEEDS_INPUT, cwd = "/Users/u/code/alpha",
+                model = "claude-opus-5-5",
+                subagents = listOf(
+                    RemoteCard.Subagent(
+                        id = "s1", name = "Audit", type = "Explore", state = SessionState.RUNNING,
+                        activity = "Searching code", startedAt = "1970-01-01T00:00:10Z",
+                    ),
+                ),
+            ),
+            RemoteCard(
+                id = "3", agent = AgentKind.ANTIGRAVITY, state = SessionState.RUNNING,
+                cwd = "/Users/u/worktrees/alpha-feat/",
+                projectRoot = "/Users/u/code/alpha",
+                model = null,
+            ),
+        ).map { CardFormat.toUi(it, nowMillis = 70_000) }
+
+        assertEquals(1, cards[1].subagents.size)
+        assertEquals("Audit", cards[1].subagents[0].name)
+        assertEquals("Searching code", cards[1].subagents[0].subtitle)
+        assertEquals("1m", cards[1].subagents[0].elapsed)
+
+        val byProject = CardFormat.grouped(cards, CardGrouping.PROJECT)
+        assertEquals(listOf("alpha", "zeta"), byProject.map { it.title })
+        assertEquals("~/code/alpha", byProject[0].subtitle)
+        assertEquals(listOf("2", "3"), byProject[0].cards.map { it.id })
+        assertEquals(CardGrouping.PROJECT, CardGrouping.from("path"))
+
+        val byAgent = CardFormat.grouped(cards, CardGrouping.AGENT)
+        assertEquals(listOf(AgentKind.CLAUDE, AgentKind.CODEX, AgentKind.ANTIGRAVITY), byAgent.map { it.agent })
+
+        val byModel = CardFormat.grouped(cards, CardGrouping.MODEL)
+        assertEquals(listOf("claude-opus-5-5", "gpt-5-codex", "Unknown model"), byModel.map { it.title })
+
+        val byStatus = CardFormat.grouped(cards, CardGrouping.STATUS)
+        assertEquals(listOf(SessionState.NEEDS_INPUT, SessionState.RUNNING, SessionState.IDLE), byStatus.map { it.state })
     }
 }

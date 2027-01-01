@@ -15,6 +15,21 @@ import wtf.mahdi.agentloungecompanion.core.HostList
 import wtf.mahdi.agentloungecompanion.core.PairingRepository
 import wtf.mahdi.agentloungecompanion.protocol.AlertKind
 
+enum class CardGrouping(val wire: String) {
+    NONE("none"),
+    PROJECT("project"),
+    AGENT("agent"),
+    MODEL("model"),
+    STATUS("status");
+
+    companion object {
+        fun from(wire: String?): CardGrouping = when (wire) {
+            "path" -> PROJECT
+            else -> entries.firstOrNull { it.wire == wire } ?: NONE
+        }
+    }
+}
+
 /** The Mac this phone paired with. */
 data class PairedMac(
     val serverId: String,
@@ -67,6 +82,7 @@ class LoungeStore(context: Context) : PairingRepository {
         val notifyNeedsInput = booleanPreferencesKey("settings.notify.needsInput")
         val notifyDone = booleanPreferencesKey("settings.notify.done")
         val notifyError = booleanPreferencesKey("settings.notify.error")
+        val groupBy = stringPreferencesKey("settings.groupBy")
     }
 
     override val pairedMac: Flow<PairedMac?> = store.data.map { prefs ->
@@ -90,6 +106,10 @@ class LoungeStore(context: Context) : PairingRepository {
             notifyDone = prefs[Keys.notifyDone] ?: AppSettings.DEFAULT.notifyDone,
             notifyError = prefs[Keys.notifyError] ?: AppSettings.DEFAULT.notifyError,
         )
+    }.distinctUntilChanged()
+
+    val groupBy: Flow<CardGrouping> = store.data.map { prefs ->
+        CardGrouping.from(prefs[Keys.groupBy])
     }.distinctUntilChanged()
 
     override suspend fun savePairing(mac: PairedMac) {
@@ -154,5 +174,9 @@ class LoungeStore(context: Context) : PairingRepository {
             AlertKind.ERROR -> Keys.notifyError
         }
         store.edit { it[key] = enabled }
+    }
+
+    suspend fun setGroupBy(grouping: CardGrouping) {
+        store.edit { it[Keys.groupBy] = grouping.wire }
     }
 }

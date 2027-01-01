@@ -99,6 +99,39 @@ nonisolated struct TaskProgress: Hashable, Sendable {
     }
 }
 
+nonisolated struct AgentSubagent: Identifiable, Codable, Hashable, Sendable {
+    let id: String
+    var type: String? = nil
+    var name: String? = nil
+    var state: SessionState = .running
+    var activity: String? = nil
+    var attention: String? = nil
+    var model: String? = nil
+    var startedAt: Date
+    var lastEventAt: Date
+    var consecutiveToolFailures: Int = 0
+
+    var displayName: String {
+        if let name, !name.isEmpty { return name }
+        if let type, !type.isEmpty { return type }
+        return "Subagent"
+    }
+
+    var subtitle: String {
+        switch state {
+        case .running: activity ?? "Working…"
+        case .needsInput: attention ?? "Waiting for input"
+        case .error: attention ?? "Stopped with an error"
+        case .idle: "Done"
+        }
+    }
+}
+
+nonisolated struct SubagentHint: Codable, Hashable, Sendable {
+    var type: String?
+    var name: String?
+}
+
 /// One agent session = one card.
 nonisolated struct AgentSession: Identifiable, Codable, Hashable, Sendable {
     let id: String
@@ -120,6 +153,10 @@ nonisolated struct AgentSession: Identifiable, Codable, Hashable, Sendable {
     var effort: String? = nil
     var permissionMode: String? = nil
     var subagentCount: Int = 0
+    /// Active subagents tracked by `agent_id`.
+    var subagents: [AgentSubagent] = []
+    /// Recent parent tool-call hints (description/role) to label incoming `SubagentStart` events.
+    var pendingSubagentHints: [SubagentHint] = []
     var context: ContextUsage? = nil
     var lastAssistantMessage: String? = nil
 
@@ -145,10 +182,23 @@ nonisolated struct AgentSession: Identifiable, Codable, Hashable, Sendable {
 
     /// Folder the agent was started in (from `~/.claude/sessions`). `cwd` can move into subfolders.
     var projectDirectory: String? = nil
+    /// Canonical git repository root (aggregating linked worktrees). Nil outside a git repo.
+    var projectRoot: String? = nil
+
+    /// Best path identifying the project: git repo root, then launch folder, then `cwd`.
+    var projectPath: String {
+        for candidate in [projectRoot, projectDirectory, cwd] {
+            if let candidate, !candidate.isEmpty { return candidate }
+        }
+        return ""
+    }
 
     var projectName: String {
-        let directory = projectDirectory ?? cwd
-        let name = URL(fileURLWithPath: directory).lastPathComponent
+        let directory = projectPath
+        var name = URL(fileURLWithPath: directory).lastPathComponent
+        if name.hasSuffix(".git"), name.count > 4 {
+            name = String(name.dropLast(4))
+        }
         return name.isEmpty ? directory : name
     }
 

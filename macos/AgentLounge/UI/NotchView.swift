@@ -185,6 +185,7 @@ private struct NotchRow: View {
                 AvatarView(
                     state: session.state,
                     color: ProjectPalette.color(for: session.projectName),
+                    agent: session.agent,
                     phase: ProjectPalette.phase(for: session.id)
                 )
                 .frame(height: 26)

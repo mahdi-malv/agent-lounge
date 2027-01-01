@@ -45,8 +45,13 @@ final class SessionStore {
         }
         guard !deletedIDs.contains(id) else { return false }
         let existing = session(id)
+        let oldBase = existing.map(Self.projectBaseDirectory(of:))
         var session = existing ?? SessionReducer.newSession(for: event)
         SessionReducer.apply(event, to: &session)
+        let newBase = Self.projectBaseDirectory(of: session)
+        if existing == nil || newBase != oldBase {
+            session.projectRoot = newBase.isEmpty ? nil : GitInfo.projectRoot(at: newBase)
+        }
         upsert(session)
         return existing == nil
     }
@@ -54,6 +59,11 @@ final class SessionStore {
     /// Add a card found by backfill. Never replaces a card that hooks already created.
     func insertBackfilled(_ session: AgentSession) {
         guard self.session(session.id) == nil, !deletedIDs.contains(session.id) else { return }
+        var session = session
+        if session.projectRoot == nil {
+            let base = Self.projectBaseDirectory(of: session)
+            if !base.isEmpty { session.projectRoot = GitInfo.projectRoot(at: base) }
+        }
         sessions.append(session)
     }
 
@@ -105,12 +115,21 @@ final class SessionStore {
     func applyRegistry(_ record: ClaudeProcessRecord, to id: AgentSession.ID) {
         guard let index = sessions.firstIndex(where: { $0.id == id }) else { return }
         var session = sessions[index]
+        let oldBase = Self.projectBaseDirectory(of: session)
         if let cwd = record.cwd, !cwd.isEmpty { session.projectDirectory = cwd }
+        let newBase = Self.projectBaseDirectory(of: session)
+        if newBase != oldBase {
+            session.projectRoot = newBase.isEmpty ? nil : GitInfo.projectRoot(at: newBase)
+        }
         if let appSessionId = record.hostSessionId, !appSessionId.isEmpty { session.appSessionId = appSessionId }
         if let startedAt = record.startedAt.map({ Date(timeIntervalSince1970: $0 / 1000) }), startedAt < session.startedAt {
             session.startedAt = startedAt
         }
         if session != sessions[index] { sessions[index] = session }
+    }
+
+    private static func projectBaseDirectory(of session: AgentSession) -> String {
+        session.projectDirectory?.isEmpty == false ? session.projectDirectory! : session.cwd
     }
 
     /// Insert or replace a session. A new event un-hides a hidden card (PLAN §5).

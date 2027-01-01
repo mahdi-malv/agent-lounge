@@ -18,6 +18,7 @@ final class Preferences {
         static let pinnedTopLeft = "panel.pinnedTopLeft"
         static let floatsWhenPinned = "panel.floatsWhenPinned"
         static let autoHideDoneMinutes = "panel.autoHideDoneMinutes"
+        static let groupBy = "panel.groupBy"
         static let muted = "sound.muted"
         static let showsUsage = "usage.shown"
         static let claudeUsage = "usage.claude.enabled"
@@ -56,6 +57,11 @@ final class Preferences {
     /// Hide done cards after this many minutes without events. 0 = off.
     var autoHideDoneMinutes: Int {
         didSet { defaults.set(autoHideDoneMinutes, forKey: Key.autoHideDoneMinutes) }
+    }
+
+    /// How sessions are grouped in the panel.
+    var groupBy: SessionGrouping {
+        didSet { defaults.set(groupBy.rawValue, forKey: Key.groupBy) }
     }
 
     /// Usage bar at the top of the panel.
@@ -114,6 +120,7 @@ final class Preferences {
         isMuted = defaults.bool(forKey: Key.muted)
         floatsWhenPinned = defaults.object(forKey: Key.floatsWhenPinned) as? Bool ?? true
         autoHideDoneMinutes = max(0, defaults.integer(forKey: Key.autoHideDoneMinutes))
+        groupBy = SessionGrouping.fromStored(defaults.string(forKey: Key.groupBy))
         showsUsage = defaults.object(forKey: Key.showsUsage) as? Bool ?? true
         claudeUsageEnabled = defaults.bool(forKey: Key.claudeUsage)
         pinnedTopLeft = defaults.string(forKey: Key.pinnedTopLeft).map(NSPointFromString)

@@ -9,21 +9,27 @@ struct TileDetailsView: View {
             Divider()
 
             TimelineView(.periodic(from: .now, by: 1)) { timeline in
-                Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 4) {
-                    DetailRow(label: "Model", value: modelText)
-                    DetailRow(label: "Mode", value: session.permissionMode)
-                    DetailRow(label: "Branch", value: session.gitBranch, monospaced: true)
-                    DetailRow(label: "Folder", value: folderText, monospaced: true, truncation: .middle)
-                    DetailRow(label: "Elapsed", value: elapsedText(now: timeline.date))
-                    DetailRow(label: "Last event", value: lastEventText(now: timeline.date))
-                    if session.subagentCount > 0 {
-                        DetailRow(label: "Subagents", value: "\(session.subagentCount) running")
-                    }
-                    if let context = session.context {
-                        GridRow {
-                            DetailLabel(text: "Context")
-                            ContextMeter(context: context)
+                VStack(alignment: .leading, spacing: 10) {
+                    Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 4) {
+                        DetailRow(label: "Model", value: modelText)
+                        DetailRow(label: "Mode", value: session.permissionMode)
+                        DetailRow(label: "Branch", value: session.gitBranch, monospaced: true)
+                        DetailRow(label: "Folder", value: folderText, monospaced: true, truncation: .middle)
+                        DetailRow(label: "Elapsed", value: elapsedText(now: timeline.date))
+                        DetailRow(label: "Last event", value: lastEventText(now: timeline.date))
+                        if session.subagents.isEmpty, session.subagentCount > 0 {
+                            DetailRow(label: "Subagents", value: "\(session.subagentCount) running")
                         }
+                        if let context = session.context {
+                            GridRow {
+                                DetailLabel(text: "Context")
+                                ContextMeter(context: context)
+                            }
+                        }
+                    }
+
+                    if !session.subagents.isEmpty {
+                        SubagentDetailsList(subagents: session.subagents, now: timeline.date)
                     }
                 }
             }
@@ -133,6 +139,70 @@ private struct ContextMeter: View {
 
     private func compact(_ tokens: Int) -> String {
         tokens.formatted(.number.notation(.compactName))
+    }
+}
+
+private struct SubagentDetailsList: View {
+    let subagents: [AgentSubagent]
+    let now: Date
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            SectionLabel(text: "Subagents (\(subagents.count))")
+            ForEach(subagents) { subagent in
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Circle()
+                            .fill(subagent.state.tint)
+                            .frame(width: 6, height: 6)
+                        Text(subagent.displayName)
+                            .font(.caption.weight(.semibold))
+                            .lineLimit(1)
+                        if let type = subagent.type, !type.isEmpty,
+                           type.caseInsensitiveCompare(subagent.displayName) != .orderedSame {
+                            Text(type)
+                                .font(.caption2.weight(.medium))
+                                .foregroundStyle(.secondary)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1)
+                                .background(Capsule().fill(Color.primary.opacity(0.08)))
+                        }
+                        Spacer(minLength: 4)
+                        Text(elapsed(since: subagent.startedAt))
+                            .font(.caption2)
+                            .monospacedDigit()
+                            .foregroundStyle(.tertiary)
+                    }
+                    HStack(spacing: 6) {
+                        Text(InlineMarkdown.text(subagent.subtitle))
+                            .font(.caption)
+                            .foregroundStyle(subagent.state == .needsInput ? subagent.state.tint : .secondary)
+                            .lineLimit(2)
+                        if let model = subagent.model, !model.isEmpty {
+                            Spacer(minLength: 4)
+                            Text(model)
+                                .font(.caption2)
+                                .foregroundStyle(.tertiary)
+                                .lineLimit(1)
+                        }
+                    }
+                    .padding(.leading, 12)
+                }
+                .padding(.vertical, 5)
+                .padding(.horizontal, 8)
+                .background(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(subagent.state == .needsInput ? subagent.state.tint.opacity(0.12) : Color.primary.opacity(0.045))
+                )
+            }
+        }
+    }
+
+    private func elapsed(since date: Date) -> String {
+        let seconds = max(0, Int(now.timeIntervalSince(date)))
+        return Duration.seconds(seconds).formatted(
+            .units(allowed: [.hours, .minutes, .seconds], width: .narrow, maximumUnitCount: 2)
+        )
     }
 }
 

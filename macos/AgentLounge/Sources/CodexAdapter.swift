@@ -21,7 +21,8 @@ nonisolated enum CodexAdapter {
             model: payload["model"]?.stringValue,
             effort: nil,
             title: nil,
-            agentId: payload["agent_id"]?.stringValue,
+            agentId: payload["agent_id"]?.stringValue ?? payload["child_thread_id"]?.stringValue,
+            agentType: payload["agent_type"]?.stringValue ?? payload["agent_path"]?.stringValue,
             host: envelope.host,
             payload: payload
         )
@@ -39,8 +40,16 @@ nonisolated enum CodexAdapter {
         case "PreToolUse": return .preToolUse(tool)
         case "PostToolUse": return .postToolUse(tool)
         case "PermissionRequest": return .permissionRequest(tool)
-        case "SubagentStart": return .subagentStart
-        case "SubagentStop": return .subagentStop
+        case "SubagentStart":
+            return .subagentStart(
+                type: string("agent_type") ?? string("agent_path"),
+                name: string("agent_name") ?? string("nickname") ?? string("description")
+            )
+        case "SubagentStop":
+            return .subagentStop(
+                type: string("agent_type") ?? string("agent_path"),
+                lastMessage: string("last_assistant_message")
+            )
         case "Stop": return .stop(lastMessage: string("last_assistant_message"))
         case "Interrupt": return .interrupt
         case "PreCompact": return .preCompact

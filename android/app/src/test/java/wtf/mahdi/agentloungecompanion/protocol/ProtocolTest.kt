@@ -44,7 +44,8 @@ class ProtocolTest {
             {"sentAt":"2026-11-18T01:52:50Z","sessions":[{"agent":"codex","context":{"limitTokens":258000,"usedTokens":24000},
             "cwd":"\/Users\/u\/code\/app","effort":"high","host":"Codex · Ghostty","id":"codex:t1",
             "lastEventAt":"2026-11-18T01:52:40Z","lastMessage":"Done.","model":"gpt-5","progress":{"done":1,"total":2,"label":"Testing"},
-            "project":"app","startedAt":"2026-11-18T01:40:00Z","state":"needsInput","subagentCount":2,"subtitle":"Allow Bash?",
+            "project":"app","projectRoot":"\/Users\/u\/code\/app","startedAt":"2026-11-18T01:40:00Z","state":"needsInput","subagentCount":2,"subtitle":"Allow Bash?",
+            "subagents":[{"activity":"Reading App.swift","id":"sub-1","lastEventAt":"2026-11-18T01:52:30Z","name":"Audit code","startedAt":"2026-11-18T01:50:00Z","state":"running","type":"Explore"}],
             "tasks":[{"activeForm":"Writing","status":"completed","subject":"Write"},{"status":"inProgress","subject":"Test"}],
             "title":"app · Fix","futureField":true}],"type":"snapshot","v":1}
         """.trimIndent()
@@ -53,8 +54,12 @@ class ProtocolTest {
         assertEquals(AgentKind.CODEX, card.agent)
         assertEquals(SessionState.NEEDS_INPUT, card.state)
         assertEquals("/Users/u/code/app", card.cwd)
+        assertEquals("/Users/u/code/app", card.projectRoot)
         assertEquals(RemoteCard.Progress(1, 2, "Testing"), card.progress)
         assertEquals(TaskStatus.IN_PROGRESS, card.tasks[1].status)
+        assertEquals(1, card.subagents.size)
+        assertEquals("Audit code", card.subagents[0].name)
+        assertEquals("Explore", card.subagents[0].type)
         assertEquals(RemoteCard.Context(24000, 258000), card.context)
         assertEquals(100_000L, LoungeProtocol.epochMillis("1970-01-01T00:01:40Z"))
         assertTrue(card.attention == null && card.permissionMode == null)

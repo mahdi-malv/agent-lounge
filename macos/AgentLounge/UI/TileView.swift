@@ -17,6 +17,7 @@ struct TileView: View {
                 AvatarView(
                     state: session.state,
                     color: ProjectPalette.color(for: session.projectName),
+                    agent: session.agent,
                     phase: ProjectPalette.phase(for: session.id)
                 )
                 .frame(width: 44, height: 52)
@@ -28,6 +29,10 @@ struct TileView: View {
                             .lineLimit(1)
                         HostBadge(text: session.hostBadgeText)
                             .layoutPriority(1)
+                        if session.subagents.isEmpty, session.subagentCount > 0 {
+                            SubagentCountBadge(count: session.subagentCount)
+                                .layoutPriority(1)
+                        }
                     }
                     Text(InlineMarkdown.text(session.subtitle))
                         .font(.callout)
@@ -43,6 +48,11 @@ struct TileView: View {
                     TileIconButton(systemImage: "eye.slash", help: "Hide until the next event", action: onHide)
                     TileIconButton(systemImage: "xmark", help: "Remove card for this session", action: onDelete)
                 }
+            }
+
+            if !isExpanded, !session.subagents.isEmpty {
+                NestedSubagentList(subagents: session.subagents)
+                    .padding(.top, 8)
             }
 
             if isExpanded {
@@ -134,6 +144,66 @@ struct HostBadge: View {
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
             .background(Capsule().fill(Color.primary.opacity(0.08)))
+    }
+}
+
+struct SubagentCountBadge: View {
+    let count: Int
+
+    var body: some View {
+        HStack(spacing: 3) {
+            Image(systemName: "arrow.triangle.branch")
+                .font(.system(size: 9, weight: .semibold))
+            Text("\(count)")
+                .font(.caption2.weight(.semibold))
+                .monospacedDigit()
+        }
+        .foregroundStyle(.secondary)
+        .fixedSize()
+        .padding(.horizontal, 5)
+        .padding(.vertical, 2)
+        .background(Capsule().fill(Color.primary.opacity(0.08)))
+        .help("\(count) running \(count == 1 ? "subagent" : "subagents")")
+    }
+}
+
+private struct NestedSubagentList: View {
+    let subagents: [AgentSubagent]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ForEach(subagents) { subagent in
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(subagent.state.tint)
+                        .frame(width: 6, height: 6)
+                    Text(subagent.displayName)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.primary.opacity(0.85))
+                        .lineLimit(1)
+                        .layoutPriority(1)
+                    Text(InlineMarkdown.text(subagent.subtitle))
+                        .font(.caption)
+                        .foregroundStyle(subagent.state == .needsInput ? subagent.state.tint : .secondary)
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .padding(.vertical, 3)
+                .padding(.horizontal, 8)
+                .background(
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(subagent.state == .needsInput ? subagent.state.tint.opacity(0.14) : Color.primary.opacity(0.045))
+                )
+            }
+        }
+        .padding(.leading, 14)
+        .overlay(alignment: .leading) {
+            RoundedRectangle(cornerRadius: 1)
+                .fill(Color.primary.opacity(0.16))
+                .frame(width: 2)
+                .padding(.leading, 5)
+                .padding(.vertical, 2)
+        }
     }
 }
 

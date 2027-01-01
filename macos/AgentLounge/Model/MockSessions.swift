@@ -27,6 +27,27 @@ enum MockSessions {
                 effort: "high",
                 permissionMode: "acceptEdits",
                 subagentCount: 2,
+                subagents: [
+                    AgentSubagent(
+                        id: "sub-1",
+                        type: "Explore",
+                        name: "Audit panel layout",
+                        state: .running,
+                        activity: "Searching for “PanelMetrics”",
+                        model: "claude-haiku-5-5",
+                        startedAt: now - 85,
+                        lastEventAt: now - 3
+                    ),
+                    AgentSubagent(
+                        id: "sub-2",
+                        type: "Plan",
+                        name: "Design avatar badges",
+                        state: .running,
+                        activity: "Reading AvatarView.swift",
+                        startedAt: now - 40,
+                        lastEventAt: now - 1
+                    ),
+                ],
                 context: ContextUsage(usedTokens: 84_000, limitTokens: 200_000),
                 lastAssistantMessage: "The panel now opens under the status item. Next I will connect the pin button."
             ),
@@ -90,7 +111,7 @@ enum MockSessions {
             ),
             AgentSession(
                 id: "mock-running-no-tasks",
-                agent: .claude,
+                agent: .antigravity,
                 host: .terminal("Ghostty"),
                 state: .running,
                 cwd: "\(home)/code/design-tokens",
@@ -98,11 +119,22 @@ enum MockSessions {
                 lastEventAt: now - 1,
                 gitBranch: "main",
                 activity: "Running npm test",
-                model: "claude-haiku-5-5",
+                model: "gemini-4-neon-medium",
                 effort: "low",
                 permissionMode: "default",
                 subagentCount: 1,
-                context: ContextUsage(usedTokens: 12_000, limitTokens: 200_000)
+                subagents: [
+                    AgentSubagent(
+                        id: "sub-agy-1",
+                        type: "research",
+                        name: "Codebase Researcher",
+                        state: .running,
+                        activity: "Finding files *.tokens.json",
+                        startedAt: now - 45,
+                        lastEventAt: now - 2
+                    ),
+                ],
+                context: ContextUsage(usedTokens: 12_000, limitTokens: 1_000_000)
             ),
         ]
     }

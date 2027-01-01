@@ -126,6 +126,7 @@ struct PreferencesTests {
         #expect(preferences.alert(.done).showsNotification == false)
         #expect(preferences.notchEnabled == false)
         #expect(preferences.notchPlacement == .mouse)
+        #expect(preferences.groupBy == .none)
     }
 
     @Test func valuesSurviveReload() {
@@ -138,6 +139,7 @@ struct PreferencesTests {
         preferences.setAlert(.done) { $0.soundName = "Hero"; $0.showsNotification = true }
         preferences.notchEnabled = true
         preferences.notchPlacement = .allScreens
+        preferences.groupBy = .model
 
         let reloaded = Preferences(defaults: defaults)
         #expect(reloaded.floatsWhenPinned == false)
@@ -148,5 +150,9 @@ struct PreferencesTests {
         #expect(reloaded.alert(.error) == Preferences.defaultAlerts[.error])
         #expect(reloaded.notchEnabled)
         #expect(reloaded.notchPlacement == .allScreens)
+        #expect(reloaded.groupBy == .model)
+
+        defaults.set("path", forKey: "panel.groupBy")
+        #expect(Preferences(defaults: defaults).groupBy == .project)
     }
 }
